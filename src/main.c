@@ -298,6 +298,7 @@ static VOID _app_init_browser_info (
 	NTSTATUS status;
 
 	// reset
+	pbi->is_checked = FALSE;
 	pbi->is_hasurls = FALSE;
 
 	_r_obj_clearreference ((PVOID_PTR)&pbi->args_str);
@@ -772,7 +773,7 @@ static BOOLEAN _app_checkupdate (
 		_app_update_browser_info (hwnd, &browser_info);
 
 		if (pbi->new_version && pbi->current_version)
-			is_newversion = (_r_str_versioncompare (&pbi->current_version->sr, &pbi->new_version->sr) == -1);
+			is_newversion = (_r_str_versioncompare (&pbi->current_version->sr, &pbi->new_version->sr) < 0);
 
 		if (!is_exists || is_newversion)
 		{
@@ -1402,7 +1403,7 @@ static VOID _app_thread_check (
 		{
 			_r_tray_toggle (hwnd, &GUID_TrayIcon, TRUE); // show tray icon
 
-			if ((!is_exists || pbi->is_autodownload) && _app_ishaveupdate (pbi))
+			if ((!is_exists || pbi->is_autodownload || pbi->is_checked) && _app_ishaveupdate (pbi))
 			{
 				if (pbi->is_bringtofront)
 					_r_wnd_toggle (hwnd, TRUE); // show window
@@ -1417,6 +1418,8 @@ static VOID _app_thread_check (
 
 				if (_app_downloadupdate (hwnd, pbi, &is_haveerror))
 				{
+					pbi->is_checked = FALSE;
+
 					if (!_r_fs_isfileused (&pbi->binary_path->sr))
 					{
 						_r_ctrl_enable (hwnd, IDC_START_BTN, FALSE);
@@ -1446,10 +1449,11 @@ static VOID _app_thread_check (
 					is_stayopen = TRUE;
 				}
 			}
-
-			if (!pbi->is_autodownload && !_app_isupdatedownloaded (pbi))
+			else if (!pbi->is_autodownload && !_app_isupdatedownloaded (pbi))
 			{
-				_r_tray_popupformat (hwnd, &GUID_TrayIcon, NIIF_ERROR, _r_app_getname (), _r_locale_getstring (IDS_STATUS_FOUND), pbi->new_version->buffer); // just inform user
+				pbi->is_checked = _app_ishaveupdate (pbi);
+
+				_r_tray_popupformat (hwnd, &GUID_TrayIcon, NIIF_INFO, _r_app_getname (), _r_locale_getstring (IDS_STATUS_FOUND), pbi->new_version->buffer); // just inform user
 
 				_r_ctrl_setstring (hwnd, IDC_START_BTN, _r_locale_getstring (_app_getactionid (pbi)));
 
@@ -1478,7 +1482,7 @@ static VOID _app_thread_check (
 		is_stayopen = TRUE;
 	}
 
-	if (_r_config_getboolean (L"ChromiumRunAtEnd", TRUE, NULL) && !pbi->is_onlyupdate)
+	if (!is_stayopen && _r_config_getboolean (L"ChromiumRunAtEnd", TRUE, NULL) && !pbi->is_onlyupdate)
 		_app_openbrowser (hwnd, pbi);
 
 	_r_queuedlock_releaseshared (&lock_thread);
